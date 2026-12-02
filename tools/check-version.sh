@@ -40,23 +40,30 @@ fi
 
 if [ -z "$VERSION" ]; then
 	echo "check-version: pkgs.org unavailable; falling back to ALT mirror" >&2
-	# ALT's front end negotiates broken HTTP/2 (PROTOCOL_ERROR); force 1.1.
-	body=$(curl -fsSL --http1.1 --max-time 30 \
-		"$MIRROR/p11/branch/aarch64/RPMS.classic/" 2>/dev/null || true)
-	VERSION=$(printf '%s' "$body" | extract_nvr || true)
+	# ALT's front end negotiates broken HTTP/2 (PROTOCOL_ERROR) and the directory
+	# listing is ~1.3 MB, which regularly takes longer than half a minute from
+	# GitHub's runners, so give it room and try both schemes before giving up.
+	for url in "$MIRROR/p11/branch/aarch64/RPMS.classic/" \
+		   "$(printf '%s' "$MIRROR" | sed 's|^https:|http:|')/p11/branch/aarch64/RPMS.classic/"; do
+		body=$(curl -fsSL --http1.1 --compressed --retry 2 --retry-delay 2 \
+			--max-time 150 -A "$UA" "$url" 2>/dev/null || true)
+		VERSION=$(printf '%s' "$body" | extract_nvr || true)
+		[ -n "$VERSION" ] && break
+	done
 fi
 
 if [ -z "$VERSION" ]; then
-	echo "check-version: ERROR could not determine ALT telegram version" >&2
-	exit 1
-fi
-
-CURRENT=$(cat LATEST_VERSION)
-echo "check-version: ALT=$VERSION local=$CURRENT"
-
-CHANGED=false
-if [ "$VERSION" != "$CURRENT" ]; then
-	CHANGED=true
+	# Never fail the whole pipeline on a flaky lookup: a workflow_dispatch run
+	# should still build, and a scheduled run should simply skip this time.
+	echo "check-version: WARNING could not determine the ALT telegram version;" >&2
+	echo "check-version: WARNING building $(cat LATEST_VERSION) as requested" >&2
+	VERSION=$(cat LATEST_VERSION)
+	CHANGED=false
+else
+	CURRENT=$(cat LATEST_VERSION)
+	echo "check-version: ALT=$VERSION local=$CURRENT" >&2
+	CHANGED=false
+	[ "$VERSION" = "$CURRENT" ] || CHANGED=true
 fi
 
 echo "$VERSION"
