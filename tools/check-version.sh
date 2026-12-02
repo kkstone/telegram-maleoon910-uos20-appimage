@@ -13,7 +13,7 @@ set -eu
 REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$REPO_ROOT"
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-MIRROR=${ALT_MIRROR:-https://ftp.altlinux.org/pub/distributions/ALTLinux}
+MIRROR=${ALT_MIRROR:-$("$REPO_ROOT/tools/alt-mirror.sh")}
 
 extract_nvr() {
 	# Accepts HTML or plain text; extracts a version from an RPM filename like
@@ -46,7 +46,8 @@ if [ -z "$VERSION" ]; then
 	for url in "$MIRROR/p11/branch/aarch64/RPMS.classic/" \
 		   "$(printf '%s' "$MIRROR" | sed 's|^https:|http:|')/p11/branch/aarch64/RPMS.classic/"; do
 		body=$(curl -fsSL --http1.1 --compressed --retry 2 --retry-delay 2 \
-			--max-time 150 -A "$UA" "$url" 2>/dev/null || true)
+			--max-time 300 --speed-time 60 --speed-limit 4096 \
+			-A "$UA" "$url" 2>/dev/null || true)
 		VERSION=$(printf '%s' "$body" | extract_nvr || true)
 		[ -n "$VERSION" ] && break
 	done

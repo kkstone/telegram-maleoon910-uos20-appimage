@@ -16,7 +16,10 @@ cd "$REPO_ROOT"
 ARCH=$(uname -m)
 [ "$ARCH" = aarch64 ] || { echo "ERROR: must run on aarch64, got $ARCH" >&2; exit 1; }
 
-MIRROR=${ALT_MIRROR:-https://ftp.altlinux.org/pub/distributions/ALTLinux}
+# Pick the fastest ALT p11 mirror (download.basealt.ru / mirror.yandex.ru are
+# 30-40x faster than the Moscow origin, which throttles CI to ~30 KB/s).
+MIRROR=${ALT_MIRROR:-$("$REPO_ROOT/tools/alt-mirror.sh")}
+echo "  mirror: $MIRROR"
 ROOTFS="$REPO_ROOT/alt-rootfs"
 CACHE="$REPO_ROOT/.cache-rpms"
 SNAP="$REPO_ROOT/assets/alt-p11-wk40-rootfs.zst"
@@ -51,13 +54,19 @@ echo "Ensuring Telegram binary == $VERSION ..."
 echo "---------------------------------------------------------------"
 # Discover the exact RPM filename from the mirror listing (handles any
 # upstream version string without hardcoding it).
-RPMFN=$(curl -fsSL --http1.1 --retry 3 --retry-delay 2 "$MIRROR/p11/branch/aarch64/RPMS.classic/" \
-	| grep -oE "telegram-desktop-${VERSION}[^\"<]*aarch64\.rpm" | sort -u | tail -n 1)
+# Abort (and retry) instead of hanging forever when a mirror stalls mid-transfer.
+CURL_OPTS="--http1.1 --retry 3 --retry-delay 2 --max-time 900 --speed-time 60 --speed-limit 4096"
+# Prefer the exact filename for the pinned version: the yandex listing alone is
+# ~14 MB, and a 404 is cheaper than downloading it.
+RPMFN="telegram-desktop-${VERSION}.aarch64.rpm"
+if ! curl -fsIL $CURL_OPTS -o /dev/null "$MIRROR/p11/branch/aarch64/RPMS.classic/$RPMFN"; then
+	RPMFN=$(curl -fsSL $CURL_OPTS "$MIRROR/p11/branch/aarch64/RPMS.classic/" \
+		| grep -oE "telegram-desktop-${VERSION}[^\"<]*aarch64\.rpm" | sort -u | tail -n 1)
+fi
 [ -n "$RPMFN" ] || { echo "ERROR: no RPM found for telegram-desktop-$VERSION" >&2; exit 1; }
 RPM="$CACHE/$RPMFN"
 if [ ! -s "$RPM" ]; then
-	curl -fL --http1.1 --retry 3 --retry-delay 2 -o "$RPM" \
-		"$MIRROR/p11/branch/aarch64/RPMS.classic/$RPMFN"
+	curl -fsSL $CURL_OPTS -o "$RPM" "$MIRROR/p11/branch/aarch64/RPMS.classic/$RPMFN"
 fi
 # Extract the Telegram binary over the rootfs. alt.sh maps the repo at /work
 # and drops us at the rootfs root, so reference the RPM by its /work path and

@@ -82,6 +82,15 @@ sh ./get-dependencies.sh     # bootstrap ALT rootfs + resolve/download RPMs
 ./tools/alt.sh sh -c 'export LC_ALL=C; /work/make-appimage.sh'
 ```
 
+Every download resolves its mirror first: `tools/alt-mirror.sh` probes the
+mirrors listed by [mirmon.altlinux.org/p11](https://mirmon.altlinux.org/p11.html)
+(`download.basealt.ru`, `mirror.yandex.ru`, `mirror.mephi.ru`, …) with a ranged
+request and keeps the fastest one. `ftp.altlinux.org`, the Moscow origin,
+throttles CI runners to ~30 KB/s (a 53 MB Telegram RPM took 30+ minutes there,
+38 s from a mirror), and it is only kept as the last-resort fallback. Override
+with `ALT_MIRROR=<base url>`; the probe result is cached in
+`.cache-rpms/.alt-mirror`.
+
 `get-dependencies.sh` downloads the minimal ALT p11 rootfs, fetches the
 aarch64 + noarch package indexes, resolves the full dependency closure of
 Telegram and WebKit2GTK-4.0, and installs the RPMs. It then guarantees the

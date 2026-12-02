@@ -47,7 +47,8 @@ cd "$REPO_ROOT"
 ROOTFS=${ALT_ROOTFS:-$REPO_ROOT/alt-rootfs}
 GST_PLUGINS_DIR="$ROOTFS/usr/lib64/gstreamer-1.0"
 GST_VERSION=${GST_VERSION:-1.26.10}
-MIRROR=${ALT_MIRROR:-https://ftp.altlinux.org/pub/distributions/ALTLinux}
+MIRROR=${ALT_MIRROR:-$("$REPO_ROOT/tools/alt-mirror.sh")}
+CURL_OPTS="--http1.1 --retry 3 --retry-delay 2 --max-time 900 --speed-time 60 --speed-limit 4096"
 CACHE="$REPO_ROOT/.cache-rpms"
 
 [ -d "$ROOTFS/usr" ] || {
@@ -160,7 +161,7 @@ if [ "$need_install" = 1 ]; then
 		cp "$ALT_LISTING" "$listing"
 	elif [ ! -s "$listing" ]; then
 		# ALT's front end negotiates broken HTTP/2; force HTTP/1.1.
-		curl -fsSL --http1.1 --retry 3 --retry-delay 2 \
+		curl -fsSL $CURL_OPTS \
 			"$MIRROR/p11/branch/aarch64/RPMS.classic/" -o "$listing" ||
 			{ echo "ERROR: cannot list $MIRROR/p11/branch/aarch64/RPMS.classic/" >&2; exit 1; }
 	fi
@@ -170,8 +171,8 @@ if [ "$need_install" = 1 ]; then
 		fn=$(grep -oE "${pkg}-${GST_VERSION}-alt[0-9]+\.aarch64\.rpm" "$listing" | sort -u | tail -n 1)
 		[ -n "$fn" ] || { echo "ERROR: no $pkg-$GST_VERSION RPM in the p11 branch" >&2; exit 1; }
 		if [ ! -s "$CACHE/$fn" ]; then
-			echo "  fetch $fn"
-			curl -fL --http1.1 --retry 3 --retry-delay 2 -o "$CACHE/$fn" \
+			echo "  fetch $fn from $MIRROR"
+			curl -fsSL $CURL_OPTS -o "$CACHE/$fn" \
 				"$MIRROR/p11/branch/aarch64/RPMS.classic/$fn" ||
 				{ echo "ERROR: download failed: $fn" >&2; exit 1; }
 		fi
