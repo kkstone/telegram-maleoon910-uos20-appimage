@@ -4,4 +4,5 @@ alt-rootfs/
 AppDir/
 dist/
 prune.log
+.verify/
 *.zsync

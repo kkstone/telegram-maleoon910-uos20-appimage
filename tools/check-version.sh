@@ -28,7 +28,7 @@ VERSION=""
 PKGURL="https://pkgs.org/download/telegram-desktop"
 
 echo "check-version: trying pkgs.org ($PKGURL)" >&2
-body=$(curl -fsSL --max-time 30 -A "$UA" "$PKGURL" 2>/dev/null || true)
+body=$(curl -fsSL --http1.1 --max-time 30 -A "$UA" "$PKGURL" 2>/dev/null || true)
 if [ -n "$body" ] && ! printf '%s' "$body" | grep -qi "verify you're human"; then
 	# pkgs.org links to per-package pages like
 	# .../telegram-desktop-7.4.4-alt1-aarch64-rpm.html
@@ -40,7 +40,8 @@ fi
 
 if [ -z "$VERSION" ]; then
 	echo "check-version: pkgs.org unavailable; falling back to ALT mirror" >&2
-	body=$(curl -fsSL --max-time 30 \
+	# ALT's front end negotiates broken HTTP/2 (PROTOCOL_ERROR); force 1.1.
+	body=$(curl -fsSL --http1.1 --max-time 30 \
 		"$MIRROR/p11/branch/aarch64/RPMS.classic/" 2>/dev/null || true)
 	VERSION=$(printf '%s' "$body" | extract_nvr || true)
 fi

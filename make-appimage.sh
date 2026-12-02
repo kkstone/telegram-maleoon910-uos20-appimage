@@ -23,6 +23,13 @@ export ICON=/work/icon256.png
 export DESKTOP=/work/telegram.desktop
 export DEPLOY_OPENGL=1
 export DEPLOY_PIPEWIRE=1
+# WebKit renders every voice note / video note / mini-app media element through
+# GStreamer. quick-sharun's default (=DEPLOY_GSTREAMER) deploys a *pruned* set:
+# it deletes ~10 plugin files up front and any plugin whose ldd shows a missing
+# dependency, which is how the demuxer/decoder coverage silently disappeared.
+# ALL keeps the complete element set from the rootfs (core + base + good + ugly
+# + libav) and, importantly, also deploys the out-of-process gst-plugin-scanner.
+export DEPLOY_GSTREAMER_ALL=1
 export LIB_DIR=/usr/lib64
 export WEBKIT2GTK_DIR=/usr/libexec/webkit2gtk-4.0
 export DEPLOY_WEBKIT2GTK=1
@@ -101,11 +108,28 @@ for f in "$APPDIR"/lib/libpsl.so.*; do
 	python3 /work/tools/patch_psl_path.py "$f"
 done
 
-# GStreamer elements WebKit needs (autoaudiosink / pulsesink) come from
-# gst-plugins-good, which is not installed in the base ALT rootfs.
-mkdir -p "$APPDIR"/lib/gstreamer-1.0
-cp /work/shims/libgstautodetect.so /work/shims/libgstpulseaudio.so \
-	"$APPDIR"/lib/gstreamer-1.0/
+# GStreamer: fail fast if the rootfs is missing the media stack instead of
+# shipping a silently broken AppImage. quick-sharun copies the whole plugin
+# directory (DEPLOY_GSTREAMER_ALL) plus the plugin scanner, so nothing is
+# hand-picked here any more -- an earlier revision copied just two plugin files
+# (autodetect/pulseaudio) by hand, which left coreelements and the scanner out
+# and made every WebProcess media load fail with
+#   External plugin loader failed ... GST_PLUGIN_SCANNER
+#   can't find typefind element, decodebin will not work
+GST_PLUGINS_DIR=/usr/lib64/gstreamer-1.0
+for plug in libgstcoreelements.so libgsttypefindfunctions.so libgstplayback.so \
+	    libgstisomp4.so libgstmatroska.so libgstaudioparsers.so libgstlibav.so; do
+	if [ ! -f "$GST_PLUGINS_DIR/$plug" ]; then
+		{
+			echo "ERROR: $GST_PLUGINS_DIR/$plug is missing from the build rootfs."
+			echo "       The GStreamer media stack is incomplete, so WebKit voice/"
+			echo "       video playback would break at runtime."
+			echo "       Fix: ./tools/install-gst-stack.sh   (get-dependencies.sh runs"
+			echo "       it automatically; a stale frozen snapshot is the usual cause)."
+		} >&2
+		exit 1
+	fi
+done
 
 # Replace libEGL with the ANGLE/Maleoon hardware-accel shim. The libEGL.so.1
 # symlink still targets libEGL.so.1.1.0, preserving the expected ABI.
@@ -134,4 +158,21 @@ quick-sharun --make-appimage
 find "$APPDIR"/lib -maxdepth 1 \( -iname '*webkit*' -o -iname '*javascriptcore*' \) \
 	| grep -vE '4\.0' && { echo "ERROR: non-4.0 WebKit library found" >&2; exit 1; } || :
 md5sum "$APPDIR"/lib/libEGL.so.1.1.0
+
+# Sanity check: the GStreamer media stack really made it into the AppDir.
+# This is the regression that produced "can't find typefind element".
+for plug in libgstcoreelements.so libgsttypefindfunctions.so libgstplayback.so \
+	    libgstapp.so libgstisomp4.so libgstmatroska.so libgstaudioparsers.so \
+	    libgstautodetect.so libgstpulseaudio.so libgstlibav.so; do
+	if [ ! -f "$APPDIR/lib/gstreamer-1.0/$plug" ]; then
+		echo "ERROR: $plug was not deployed into the AppDir" >&2
+		exit 1
+	fi
+done
+if ! find "$APPDIR"/lib -maxdepth 2 -name 'gst-plugin-scanner' | grep -q .; then
+	echo "ERROR: gst-plugin-scanner was not deployed; the WebProcess plugin" >&2
+	echo "       registry will be empty at runtime." >&2
+	exit 1
+fi
+echo "GStreamer: $(ls "$APPDIR"/lib/gstreamer-1.0/*.so | wc -l) plugins + plugin scanner deployed"
 echo "AppImage built at: $OUTPATH"

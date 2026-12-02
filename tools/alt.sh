@@ -22,6 +22,7 @@ if [ "$(id -u)" = "0" ]; then
   (cd "$BASE" && tar -cf - \
       --exclude='./.git' --exclude='./alt-rootfs' \
       --exclude='./dist' --exclude='./AppDir' \
+      --exclude='./assets' --exclude='./.verify' \
       . 2>/dev/null) | tar -xf - -C "$ROOTFS/work" 2>/dev/null
   mount --bind /proc "$ROOTFS/proc" 2>/dev/null || :
   mount --bind /dev "$ROOTFS/dev" 2>/dev/null || :

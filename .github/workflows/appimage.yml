@@ -64,6 +64,11 @@ jobs:
           # Replace only /opt/telegram/bin/telegram with this run's AppImage
           # so users can install a single deb and get the latest Telegram.
           ./tools/repack-deb.sh "${{ needs.check.outputs.version }}"
+      - name: Verify GStreamer media stack inside the AppImage
+        # Guards the regression where the image shipped no libgstcoreelements.so
+        # and no gst-plugin-scanner, so WebKit could not play any voice or
+        # video note ("can't find typefind element, decodebin will not work").
+        run: ./tools/verify-appimage.sh dist/*.AppImage
       - name: Verify artifacts
         run: |
           set -e

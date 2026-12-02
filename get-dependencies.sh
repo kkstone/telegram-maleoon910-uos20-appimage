@@ -34,6 +34,15 @@ if [ ! -x "$ROOTFS/usr/bin/apt-cache" ] || [ ! -f "$ROOTFS/usr/lib64/libwebkit2g
 fi
 echo "  rootfs ready ($(du -sh "$ROOTFS" | cut -f1))"
 
+# The snapshot was frozen from the dependency closure of telegram-desktop +
+# libwebkit2gtk-4.0, which only pulls gst-plugins-base/bad. WebKit needs the
+# whole media stack (core elements, the plugin scanner, demuxers and decoders
+# from good/ugly/libav) or no voice/video note ever plays. Install it into the
+# unpacked rootfs when absent, and verify it either way.
+echo "Ensuring the GStreamer media stack ..."
+echo "---------------------------------------------------------------"
+./tools/install-gst-stack.sh
+
 # Refresh the Telegram binary to the version we are building. The workflow
 # writes the target version into LATEST_VERSION before invoking this script.
 mkdir -p "$CACHE"
@@ -42,12 +51,13 @@ echo "Ensuring Telegram binary == $VERSION ..."
 echo "---------------------------------------------------------------"
 # Discover the exact RPM filename from the mirror listing (handles any
 # upstream version string without hardcoding it).
-RPMFN=$(curl -fsSL --retry 3 "$MIRROR/p11/branch/aarch64/RPMS.classic/" \
+RPMFN=$(curl -fsSL --http1.1 --retry 3 --retry-delay 2 "$MIRROR/p11/branch/aarch64/RPMS.classic/" \
 	| grep -oE "telegram-desktop-${VERSION}[^\"<]*aarch64\.rpm" | sort -u | tail -n 1)
 [ -n "$RPMFN" ] || { echo "ERROR: no RPM found for telegram-desktop-$VERSION" >&2; exit 1; }
 RPM="$CACHE/$RPMFN"
 if [ ! -s "$RPM" ]; then
-	curl -fL --retry 3 -o "$RPM" "$MIRROR/p11/branch/aarch64/RPMS.classic/$RPMFN"
+	curl -fL --http1.1 --retry 3 --retry-delay 2 -o "$RPM" \
+		"$MIRROR/p11/branch/aarch64/RPMS.classic/$RPMFN"
 fi
 # Extract the Telegram binary over the rootfs. alt.sh maps the repo at /work
 # and drops us at the rootfs root, so reference the RPM by its /work path and

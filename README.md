@@ -84,14 +84,51 @@ sh ./get-dependencies.sh     # bootstrap ALT rootfs + resolve/download RPMs
 
 `get-dependencies.sh` downloads the minimal ALT p11 rootfs, fetches the
 aarch64 + noarch package indexes, resolves the full dependency closure of
-Telegram and WebKit2GTK-4.0, and installs the RPMs. `make-appimage.sh` then
-assembles only the 4.0 WebKit ABI, applies the GnuTLS CA / libpsl public-suffix
-/ GStreamer / DPI-cursor / audio fixes, swaps in the EGL shim, and produces the
-AppImage in `dist/`. Finally, `tools/repack-deb.sh` injects that AppImage into
-the base deb from `assets/` and writes the repackaged deb to `dist/`:
+Telegram and WebKit2GTK-4.0, and installs the RPMs. It then guarantees the
+GStreamer media stack (see below). `make-appimage.sh` then assembles only the
+4.0 WebKit ABI, applies the GnuTLS CA / libpsl public-suffix / GStreamer /
+DPI-cursor / audio fixes, swaps in the EGL shim, and produces the AppImage in
+`dist/`. Finally, `tools/repack-deb.sh` injects that AppImage into the base deb
+from `assets/` and writes the repackaged deb to `dist/`:
 
 ```sh
 ./tools/repack-deb.sh "$(cat LATEST_VERSION)"
+```
+
+## GStreamer media stack (voice notes / video notes / mini-app media)
+
+WebKit's WebProcess plays **all** media through GStreamer, so the AppImage has
+to carry a complete element set — not just the two sink plugins WebKit's own
+dependency closure happens to pull in.
+
+What went wrong once, and why this is now enforced:
+
+- The frozen snapshot only contained what `telegram-desktop` +
+  `libwebkit2gtk-4.0` depend on, i.e. `gst-plugins-base` and `gst-plugins-bad`.
+- Therefore `libgstcoreelements.so` and the out-of-process
+  `gst-plugin-scanner` (both from the `gstreamer1.0` core package), plus every
+  demuxer/decoder from `gst-plugins-good`, `gst-plugins-ugly` and `gst-libav`
+  were missing.
+- Telegram started fine, but each media load failed with
+  `External plugin loader failed … GST_PLUGIN_SCANNER`,
+  `can't find typefind element, decodebin will not work`, and
+  `Your GStreamer installation is missing a plug-in`.
+
+The build now enforces the stack in three places:
+
+| Where | What it does |
+| :--- | :--- |
+| `tools/install-gst-stack.sh` | installs `gstreamer1.0`, `gst-plugins-base1.0`, `gst-plugins-good1.0`, `gst-plugins-ugly1.0`, `gst-libav` into the rootfs and verifies core elements + scanner. Idempotent; run with `--verify` to check only. Called by `get-dependencies.sh`. |
+| `make-appimage.sh` | exports `DEPLOY_GSTREAMER_ALL=1` (quick-sharun's default prunes plugins and any plugin with a missing `ldd` entry) and aborts the build if the rootfs or the assembled AppDir lacks core elements or the scanner. |
+| `tools/verify-appimage.sh` | CI gate: extracts `lib/gstreamer-1.0` from the finished AppImage and fails the build if core/typefind/playback/isomp4/matroska/libav or the scanner are absent. |
+
+If the rootfs is prepared locally and you want to avoid re-installing the stack
+on every build, freeze it back into the snapshot (deterministic archive, safe to
+commit via Git LFS):
+
+```sh
+./tools/install-gst-stack.sh   # upgrade the working rootfs
+./tools/freeze-rootfs.sh       # -> assets/alt-p11-wk40-rootfs.zst
 ```
 
 ## Automated updates
