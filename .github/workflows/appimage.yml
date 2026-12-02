@@ -74,6 +74,13 @@ jobs:
           set -e
           ls -lh dist/*.AppImage dist/*.deb
           md5sum shims/libEGL.so.1.1.0
+          # UOS 20 ships dpkg 1.19.7, which rejects zstd members with
+          # "unknown compression for member 'control.tar.zst'".
+          members=$(ar t dist/*.deb)
+          echo "deb members: $(printf '%s' "$members" | paste -sd' ' -)"
+          case "$members" in
+            *.zst*) echo "ERROR: zstd-compressed deb is not installable on UOS 20" >&2; exit 1;;
+          esac
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

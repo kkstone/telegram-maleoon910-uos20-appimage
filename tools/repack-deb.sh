@@ -51,9 +51,25 @@ DESKTOP="$WORK/root/usr/share/applications/org.telegram.desktop.desktop"
 [ ! -f "$DESKTOP" ] || sed -i "s/^X-AppImage-Version=.*/X-AppImage-Version=${NVR}/" "$DESKTOP"
 
 mkdir -p "$(dirname "$OUT_DEB")"
-dpkg-deb --root-owner-group --build "$WORK/root" "$OUT_DEB"
+# Pin the compression: dpkg-deb >= 1.21.18 (Ubuntu 24.04 runners) defaults to
+# zstd, and UOS 20 ships dpkg 1.19.7, which aborts with
+#   dpkg-deb: 错误: 归档 ... 对成员 control.tar.zst 使用了未知的压缩
+# xz has been readable by every dpkg since 1.15.6, and --uniform-compression
+# stops the control member from silently falling back to the builder default.
+dpkg-deb --root-owner-group --uniform-compression -Zxz -z6 \
+	--build "$WORK/root" "$OUT_DEB"
 
 echo "Verifying $OUT_DEB"
+# Hard gate: an installer-compressed member here breaks every UOS 20 install.
+members=$(ar t "$OUT_DEB" 2>/dev/null ||
+	head -c 4096 "$OUT_DEB" | LC_ALL=C grep -ao 'control\.tar\.[a-z0-9]*\|data\.tar\.[a-z0-9]*')
+echo "  members  : $(printf '%s' "$members" | paste -sd' ' -)"
+case "$members" in
+*.zst*)
+	echo "ERROR: deb members use zstd; UOS 20 (dpkg 1.19.7) cannot install this." >&2
+	exit 1
+	;;
+esac
 dpkg-deb -f "$OUT_DEB" Package Version Architecture
 dpkg-deb -c "$OUT_DEB" | grep 'opt/telegram/bin/telegram'
 echo "embedded AppImage md5: $(md5sum "$APPIMAGE" | cut -d' ' -f1)"
